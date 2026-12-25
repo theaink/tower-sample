@@ -1,0 +1,63 @@
+{
+  "project_info": {
+    "name": "아파트 신축공사 T/C #1 자동 설계 (러핑 18t, Jib 50m)"
+  },
+  "crane_loads": {
+    "is_factored": false,
+    "mast_base_width_m": 2.0,
+    "in_service": {
+      "P_vertical_kN": 1450.0,
+      "H_horizontal_kN": 65.0,
+      "M_overturning_kNm": 3800.0,
+      "T_torsion_kNm": 350.0
+    },
+    "out_of_service": {
+      "P_vertical_kN": 1200.0,
+      "H_horizontal_kN": 210.0,
+      "M_overturning_kNm": 6200.0,
+      "T_torsion_kNm": 0.0
+    }
+  },
+  "design_constraints": {
+    "max_cap_width_m": 9.0,
+    "min_cap_thickness_m": 1.0,
+    "max_cap_thickness_m": 2.0,
+    "cap_thickness_step_m": 0.1,
+    "fck_MPa": 24.0,
+    "fy_MPa": 600.0,
+    "min_pile_spacing_ratio_D": 2.5,
+    "max_pile_spacing_m": 5.5,
+    "min_edge_distance_ratio_D": 1.25
+  },
+  "candidate_piles": [
+    {
+      "name": "PHC D500 (A종)",
+      "diameter_m": 0.500,
+      "thickness_m": 0.080,
+      "Ep_MPa": 38000.0,
+      "Ip_m4": 0.00249,
+      "allowable_compression_kN": 2100.0,
+      "allowable_uplift_kN": 210.0,
+      "allowable_moment_kNm": 180.0,
+      "allowable_shear_kN": 350.0
+    },
+    {
+      "name": "PHC D600 (A종)",
+      "diameter_m": 0.600,
+      "thickness_m": 0.090,
+      "Ep_MPa": 38000.0,
+      "Ip_m4": 0.00483,
+      "allowable_compression_kN": 2800.0,
+      "allowable_uplift_kN": 280.0,
+      "allowable_moment_kNm": 290.0,
+      "allowable_shear_kN": 480.0
+    }
+  ],
+  "soil_profile": {
+    "layers": [
+      { "name": "매립층", "z_top_m": 0.0, "z_bottom_m": 4.0, "N_value": 8, "kh_kN_m3": 12000.0 },
+      { "name": "풍화토", "z_top_m": 4.0, "z_bottom_m": 10.0, "N_value": 28, "kh_kN_m3": 45000.0 },
+      { "name": "풍화암", "z_top_m": 10.0, "z_bottom_m": 16.0, "N_value": 50, "kh_kN_m3": 120000.0 }
+    ]
+  }
+}

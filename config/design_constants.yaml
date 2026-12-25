@@ -1,0 +1,174 @@
+design_code: "KDS 14 20 / KDS 11 50"
+
+# 공통 면책 문구 (Streamlit UI 상·하단 및 Excel 리포트 헤더/푸터 자동 삽입)
+disclaimer_text: "본 결과는 사전 설계·검토용이며, 최종 시공 전 관계전문기술자(구조·토질 및 기초기술사)의 확인 및 날인이 필수입니다."
+
+# 재료 및 물리 상수 (내부 계산 기준 SI 단위: kN, m, MPa)
+material_constants:
+  gamma_concrete_kN_m3: 24.0
+  gamma_water_kN_m3: 9.81
+  concrete_lambda: 1.0                # 보통중량 콘크리트 계수 (KDS 14 20)
+  concrete_poisson_ratio: 0.18
+  pile_poisson_ratio: 0.20
+  es_rebar_MPa: 200000.0              # 철근 탄성계수
+  epsilon_cu: 0.003                   # 콘크리트 극한압축변형률 (KDS 14 20 20)
+  min_net_tensile_strain: 0.004       # 휨부재 최소 허용 순인장변형률 (KDS 14 20 20)
+
+# PHC 말뚝 표준 카탈로그 기본 제원 (허용압축지지력은 사용자가 직접 설정하며, 허용인발은 압축의 10% 자동 연동)
+phc_pile_catalog:
+  uplift_to_compression_ratio: 0.10   # 허용인발지지력 = 허용압축지지력 × 10%
+  specs:
+    PHC_D500:
+      name: "PHC D500 (A종)"
+      diameter_m: 0.500
+      thickness_m: 0.080
+      Ep_MPa: 38000.0
+      Ip_m4: 0.00249
+      default_allowable_compression_kN: 2100.0
+      allowable_moment_kNm: 180.0
+      allowable_shear_kN: 350.0
+    PHC_D600:
+      name: "PHC D600 (A종)"
+      diameter_m: 0.600
+      thickness_m: 0.090
+      Ep_MPa: 38000.0
+      Ip_m4: 0.00483
+      default_allowable_compression_kN: 2800.0
+      allowable_moment_kNm: 290.0
+      allowable_shear_kN: 480.0
+
+# 사용하중(안정성·지반·말뚝 허용지지력) 조합 계수
+service_load_factors:
+  in_service:
+    load_state: "in_service"
+    dead_cap: 1.0
+    buoyancy: 1.0
+    crane_P: 1.0
+    crane_H: 1.0
+    crane_M: 1.0
+    crane_T: 1.0
+  out_of_service_compression:
+    load_state: "out_of_service"
+    dead_cap: 1.0                     # 비작업 시 최대 압축·수평력 검토 (자중 비저감)
+    buoyancy: 1.0
+    crane_P: 1.0
+    crane_H: 1.0
+    crane_M: 1.0
+    crane_T: 1.0
+  out_of_service_uplift_check:
+    load_state: "out_of_service"
+    dead_cap: 0.9                     # 인발 검토 시 기초판 자중 보수적 저감 옵션 (1.0 또는 0.9)
+    buoyancy: 1.0
+    crane_P: 1.0
+    crane_H: 1.0
+    crane_M: 1.0
+    crane_T: 1.0
+
+# 계수하중(기초판 콘크리트 휨·펀칭전단 설계) 조합 계수 (KDS 기준 참고용)
+ultimate_load_factors:
+  in_service_gravity_dominant:
+    load_state: "in_service"
+    dead_cap: 1.2
+    buoyancy: 1.0
+    crane_P: 1.4
+    crane_H: 1.4
+    crane_M: 1.4
+    crane_T: 1.4
+  out_of_service_wind_gravity:
+    load_state: "out_of_service"
+    dead_cap: 1.2                     # 비작업 시 최대 계수압축·전단·하부휨 포락 검토 (1.2D + 1.3W)
+    buoyancy: 1.0
+    crane_P: 1.2
+    crane_H: 1.3
+    crane_M: 1.3
+    crane_T: 1.3
+  out_of_service_wind_dominant:
+    load_state: "out_of_service"
+    dead_cap: 0.9
+    buoyancy: 1.0
+    crane_P: 0.9
+    crane_H: 1.3                      # 풍하중 기준에 따라 1.0~1.3 조정
+    crane_M: 1.3
+    crane_T: 1.3
+
+# 입력 하중이 이미 계수하중(is_factored=true)인 경우 사용하중 환산 나눗셈 계수
+factored_input_conversion:
+  in_service_divisor: 1.4
+  out_of_service_divisor: 1.3
+
+# KDS 14 20 강도감소계수 (phi)
+strength_reduction_factors:
+  flexure_tension_controlled: 0.85
+  shear_and_punching: 0.75
+
+# KDS 11 50 군말뚝 저감계수 (말뚝 중심간격비 S/D 에 따른 수평지반반력계수 kh 저감계수 선형 보간 테이블)
+group_pile_factors:
+  axial_efficiency: 1.0
+  lateral_kh_reduction_table:
+    - spacing_ratio_D: 2.5
+      reduction_factor: 0.50
+    - spacing_ratio_D: 3.0
+      reduction_factor: 0.60
+    - spacing_ratio_D: 4.0
+      reduction_factor: 0.75
+    - spacing_ratio_D: 5.0
+      reduction_factor: 0.90
+    - spacing_ratio_D: 6.0
+      reduction_factor: 1.00
+
+# 기초판 단면 상세 및 KDS 14 20 구조검토 계수
+pile_cap_design:
+  pile_embedment_m: 0.10                          # 말뚝 두부 기초판 매립 깊이 (m)
+  bottom_rebar_offset_from_pile_head_m: 0.08      # 말뚝 두부 상단~하부 주철근 도심 거리 (m)
+  top_cover_to_rebar_center_m: 0.10               # 기초판 상면~상부 주철근 도심 거리 (m)
+  min_shrinkage_temp_rho_total_fy400: 0.0020      # KDS 14 20 50 총 수축·온도철근비 (상·하부 합산, fy<=400MPa)
+  min_shrinkage_temp_rho_total_floor: 0.0014      # 고강도 철근 적용 시 총 수축·온도철근비 하한
+  face_share_of_total_min_rho: 0.50               # 상·하부 복배근 시 각 면 최소철근 분담비
+  one_way_shear_coeff: 0.1666667                  # (1/6) * lambda * sqrt(fck)
+  two_way_punching_coeff_max: 0.33                # 0.33 * lambda * sqrt(fck)
+  two_way_punching_coeff_beta: 0.17               # 0.17 * (1 + 2/beta) * lambda * sqrt(fck)
+  two_way_punching_coeff_alpha: 0.083             # 0.083 * (alpha_s * d / b0 + 2) * lambda * sqrt(fck)
+  unbalanced_moment_gamma_v: 0.40                 # 정사각형 마스트 편심전단 전달계수 (KDS 14 20 22)
+  alpha_s_interior: 40.0
+  alpha_s_edge: 30.0
+  alpha_s_corner: 20.0
+  rebar_candidates_mm: [19, 22, 25, 29, 32]
+
+# 자동 최적화 기하 탐색 규칙
+optimization_rules:
+  pile_spacing_step_m: 0.25
+  cap_width_ceil_step_m: 0.10                     # 기초판 폭(Bx, By) 현장 시공성 올림 단위 (0.1m)
+  preferred_edge_distance_ratio_D: 1.25           # 외곽 말뚝 우선 연단거리 비 (1.25D = 중심간격 2.5D의 1/2)
+  mandatory_angles_deg: [0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0]
+
+# 해석 옵션 (KDS 11 50 15 보수적 상시 허용수평변위: min(0.01*D, 15.0mm))
+analysis_options:
+  include_H_times_Hcap_moment: true               # 기초판 상단 수평력(H) x 기초판 두께(H_cap) 추가 모멘트 반영
+  rotation_step_deg: 5
+  pile_element_length_m: 0.5
+  default_lateral_fem_length_m: 12.0              # 수평거동 해석 및 MIDAS Beam 모델링 기본 말뚝 길이 (m)
+  default_pile_head_condition: "fixed"
+  kds_conservative_disp_ratio_D: 0.01             # KDS 보수적 상시 허용수평변위: 말뚝 직경의 1% (D500=5mm, D600=6mm)
+  kds_conservative_disp_cap_mm: 15.0              # KDS 상시 허용수평변위 상한 (15mm)
+
+# 간편 모드 상부 지반 상태 프리셋 (지반조사보고서 미보유 시 1개 선택)
+soil_presets:
+  - key: "soft"
+    label: "연약 지반 (kh = 10,000 kN/m³)"
+    kh_kN_m3: 10000.0
+  - key: "medium"
+    label: "보통 지반 (kh = 20,000 kN/m³)"
+    kh_kN_m3: 20000.0
+  - key: "stiff"
+    label: "양호 지반 (kh = 40,000 kN/m³)"
+    kh_kN_m3: 40000.0
+
+# 단위계 및 Phase 2 MIDAS GEN NX 연동 기본 설정 (풍화암 1m 근입 기준 선단 연직 구속 기본)
+midas_options:
+  default_force_unit: "KN"                        # 웹앱 선택 가능: "KN", "TONF", "KGF", "N"
+  default_dist_unit: "M"                          # 웹앱 선택 가능: "M", "MM", "CM"
+  default_tip_support_mode: "cons"                # 기본값: "cons" (풍화암 1m 근입 선단 연직 구속 Dz) / 선택: "spring"
+  kv_formula_slope: 0.014                         # KDS/도로교설계기준 PHC 타격말뚝 약산식 a = 0.014*(L/D) + 0.72
+  kv_formula_intercept: 0.72
+  default_shaft_vertical_spring_SDz_kN_per_m: 0.0 # 선단 Kv 단독 적용 시 주면 연직스프링 기본 0
+  default_restrain_tip_torsion_Rz: true           # 비틀림 강체 불안정 방지용 선단 Rz 구속 옵션

@@ -1,0 +1,29 @@
+# Python virtual environments & caches
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Secrets & local environment variables (NEVER commit real MAPI-Key)
+.env
+.env.local
+.env.*.local
+
+# MIDAS GEN NX generated models & result files
+*.mgb
+*.mgbx
+*.anl
+*.sar
+*.out
+*.f06
+
+# Generated reports & OS/IDE files
+*.xlsx
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

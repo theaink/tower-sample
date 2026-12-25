@@ -1,0 +1,9 @@
+[project]
+name = "tc-pile-foundation-auto-design"
+version = "0.1.0"
+description = "Tower Crane Pile Foundation Auto-Optimization, KDS Structural Review & MIDAS GEN NX Adapter"
+requires-python = ">=3.10"
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
