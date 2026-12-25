@@ -163,6 +163,33 @@ soil_presets:
     label: "양호 지반 (kh = 40,000 kN/m³)"
     kh_kN_m3: 40000.0
 
+# 말뚝 선단 지지층 조건 프리셋 (기본: 길이 무관 풍화암 1m 근입)
+tip_bearing_presets:
+  - key: "weathered_rock_1m"
+    label: "풍화암 1m 근입 (기본 — 하부 1m kh=120,000, 선단 연직 구속)"
+    layer_name: "풍화암 (선단 1m 근입)"
+    embedment_m: 1.0
+    kh_kN_m3: 120000.0
+    recommended_tip_support_mode: "cons"
+  - key: "soft_rock_1m"
+    label: "연암/경암 1m 근입 (하부 1m kh=250,000, 선단 연직 구속)"
+    layer_name: "연암 (선단 1m 근입)"
+    embedment_m: 1.0
+    kh_kN_m3: 250000.0
+    recommended_tip_support_mode: "cons"
+  - key: "weathered_soil_1m"
+    label: "풍화토/조밀모래 지지 (하부 1m kh=45,000, 선단 연직 스프링 Kv 권장)"
+    layer_name: "풍화토 (선단 지지층)"
+    embedment_m: 1.0
+    kh_kN_m3: 45000.0
+    recommended_tip_support_mode: "spring"
+  - key: "uniform_no_socket"
+    label: "별도 암반 근입 없음 (상부 지반 동일, 선단 연직 스프링 Kv 권장)"
+    layer_name: ""
+    embedment_m: 0.0
+    kh_kN_m3: 0.0
+    recommended_tip_support_mode: "spring"
+
 # 단위계 및 Phase 2 MIDAS GEN NX 연동 기본 설정 (풍화암 1m 근입 기준 선단 연직 구속 기본)
 midas_options:
   default_force_unit: "KN"                        # 웹앱 선택 가능: "KN", "TONF", "KGF", "N"

@@ -13,11 +13,16 @@ import matplotlib.pyplot as plt
 from openpyxl import load_workbook
 import pytest
 
+from adapters.midas_gen_nx import MidasGenNxAdapter
 from core.analyzer import resolve_allowable_lateral_disp_mm
 from core.constants import load_design_constants
-from core.optimizer import ceil_cap_width, run_auto_optimization
+from core.optimizer import (
+    build_soil_profile_with_tip_bearing,
+    ceil_cap_width,
+    run_auto_optimization,
+)
 from core.units import UnitSystem
-from models.schemas import AutoDesignInput
+from models.schemas import AutoDesignInput, MidasBoundaryConfig
 from reports.excel_exporter import generate_excel_report
 from visuals.plotter import plot_lateral_fem_profiles, plot_plan_layout, plot_polar_reactions
 
@@ -171,3 +176,79 @@ def test_kds_conservative_allowable_lateral_displacement_default(default_input: 
     val600, _ = resolve_allowable_lateral_disp_mm(default_input, d600)
     assert val500 == pytest.approx(5.0)
     assert val600 == pytest.approx(6.0)
+
+
+def test_configurable_pile_length_and_tip_bearing_presets(default_input: AutoDesignInput) -> None:
+    """Verify configurable modeling length L (e.g. 7.0m) with weathered rock 1m default & non-rock alternatives."""
+    consts = load_design_constants()
+    presets = {tp.key: tp for tp in consts.tip_bearing_presets}
+
+    # 1. Default weathered rock 1m socket on L = 7.0 m -> [0~6m] upper + [6~7m] weathered rock (kh=120,000, cons)
+    wr = presets["weathered_rock_1m"]
+    assert wr.recommended_tip_support_mode == "cons"
+    prof_wr = build_soil_profile_with_tip_bearing(7.0, "보통 지반", 20000.0, wr)
+    assert len(prof_wr.layers) == 2
+    assert prof_wr.layers[0].z_top_m == pytest.approx(0.0)
+    assert prof_wr.layers[0].z_bottom_m == pytest.approx(6.0)
+    assert prof_wr.layers[0].kh_kN_m3 == pytest.approx(20000.0)
+    assert prof_wr.layers[1].z_top_m == pytest.approx(6.0)
+    assert prof_wr.layers[1].z_bottom_m == pytest.approx(7.0)
+    assert prof_wr.layers[1].kh_kN_m3 == pytest.approx(120000.0)
+
+    # 2. Non-rock tip presets: weathered_soil_1m (spring) & uniform_no_socket (single layer, spring)
+    ws = presets["weathered_soil_1m"]
+    assert ws.recommended_tip_support_mode == "spring"
+    prof_ws = build_soil_profile_with_tip_bearing(7.0, "보통 지반", 20000.0, ws)
+    assert len(prof_ws.layers) == 2
+    assert prof_ws.layers[1].kh_kN_m3 == pytest.approx(45000.0)
+
+    uni = presets["uniform_no_socket"]
+    assert uni.recommended_tip_support_mode == "spring"
+    prof_uni = build_soil_profile_with_tip_bearing(7.0, "연약 지반", 10000.0, uni)
+    assert len(prof_uni.layers) == 1
+    assert prof_uni.layers[0].z_bottom_m == pytest.approx(7.0)
+    assert prof_uni.layers[0].kh_kN_m3 == pytest.approx(10000.0)
+
+    # 3. End-to-end 7.0m optimization + MIDAS GEN NX model bundle (weathered rock 1m + cons)
+    inp_7m = default_input.model_copy(
+        update={
+            "design_constraints": default_input.design_constraints.model_copy(
+                update={"lateral_fem_pile_length_m": 7.0}
+            ),
+            "soil_profile": prof_wr,
+        }
+    )
+    res_7m = run_auto_optimization(inp_7m, constants=consts)
+    assert res_7m.lateral_model_pile_length_m == pytest.approx(7.0)
+    best = res_7m.top_designs[0]
+    assert best.geometry.pile_length_m == pytest.approx(7.0)
+    assert best.fem_result.depths_m[-1] == pytest.approx(7.0)
+
+    adapter = MidasGenNxAdapter(constants=consts)
+    bundle_cons = adapter.build_model_bundle(
+        design_input=inp_7m,
+        evaluation=best,
+        unit_sys=UnitSystem(force="KN", dist="M"),
+        boundary_config=MidasBoundaryConfig(tip_support_mode="cons", restrain_tip_torsion_Rz=True),
+    )
+    # 7.0m / 0.5m = 14 beam elements per pile
+    assert len(bundle_cons.pile_beam_elem_ids) == best.geometry.n_piles * 14
+    node_step = next(s for s in bundle_cons.steps if s.endpoint == "/db/NODE")
+    min_z = min(v["Z"] for v in node_step.payload["Assign"].values())
+    assert min_z == pytest.approx(-7.0)
+    cons_step = next(s for s in bundle_cons.steps if s.endpoint == "/db/CONS")
+    for nid in bundle_cons.pile_tip_node_ids:
+        assert cons_step.payload["Assign"][str(nid)]["ITEMS"][0]["CONSTRAINT"] == "0010010"
+
+    # 4. Non-rock spring mode on L = 7.0m -> tip gets SDz (SDR[2]) > 0 and CONS only restrains Rz ("0000010")
+    bundle_spr = adapter.build_model_bundle(
+        design_input=inp_7m.model_copy(update={"soil_profile": prof_ws}),
+        evaluation=best,
+        unit_sys=UnitSystem(force="KN", dist="M"),
+        boundary_config=MidasBoundaryConfig(tip_support_mode="spring", restrain_tip_torsion_Rz=True),
+    )
+    nspr_step = next(s for s in bundle_spr.steps if s.endpoint == "/db/NSPR")
+    cons_spr = next(s for s in bundle_spr.steps if s.endpoint == "/db/CONS")
+    for nid in bundle_spr.pile_tip_node_ids:
+        assert nspr_step.payload["Assign"][str(nid)]["ITEMS"][0]["SDR"][2] > 0.0
+        assert cons_spr.payload["Assign"][str(nid)]["ITEMS"][0]["CONSTRAINT"] == "0000010"

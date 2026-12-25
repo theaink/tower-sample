@@ -7,7 +7,7 @@ import math
 from typing import Literal
 
 from core.analyzer import evaluate_single_design
-from core.constants import DesignConstants, load_design_constants
+from core.constants import DesignConstants, TipBearingPreset, load_design_constants
 from models.schemas import (
     AutoDesignInput,
     DesignConstraints,
@@ -16,6 +16,8 @@ from models.schemas import (
     PileCoordinate,
     PileFEMResult,
     SingleDesignEvaluation,
+    SoilLayer,
+    SoilProfile,
 )
 
 
@@ -37,11 +39,60 @@ def ceil_cap_width(raw_width_m: float, step_m: float = 0.1) -> float:
     return round(n_steps * step_m, 4)
 
 
+def build_soil_profile_with_tip_bearing(
+    pile_length_m: float,
+    upper_layer_name: str,
+    upper_kh_kN_m3: float,
+    tip_preset: TipBearingPreset | None = None,
+) -> SoilProfile:
+    """Build continuous SoilProfile for modeling length L with tip bearing embedment (default: weathered rock 1m)."""
+    L = round(float(pile_length_m), 4)
+    if L <= 0.0:
+        raise ValueError("말뚝 길이(pile_length_m)는 0보다 커야 합니다.")
+
+    if tip_preset is None or tip_preset.embedment_m <= 0.0 or tip_preset.kh_kN_m3 <= 0.0:
+        return SoilProfile(
+            layers=[
+                SoilLayer(
+                    name=upper_layer_name,
+                    z_top_m=0.0,
+                    z_bottom_m=L,
+                    N_value=20.0,
+                    kh_kN_m3=float(upper_kh_kN_m3),
+                )
+            ]
+        )
+
+    embed = min(float(tip_preset.embedment_m), max(0.5, L - 0.5)) if L > 1.0 else L
+    z_split = round(L - embed, 4)
+    layers: list[SoilLayer] = []
+    if z_split > 1e-6:
+        layers.append(
+            SoilLayer(
+                name=upper_layer_name,
+                z_top_m=0.0,
+                z_bottom_m=z_split,
+                N_value=20.0,
+                kh_kN_m3=float(upper_kh_kN_m3),
+            )
+        )
+    layers.append(
+        SoilLayer(
+            name=tip_preset.layer_name or "선단 지지층",
+            z_top_m=max(0.0, z_split),
+            z_bottom_m=L,
+            N_value=50.0 if tip_preset.recommended_tip_support_mode == "cons" else 30.0,
+            kh_kN_m3=float(tip_preset.kh_kN_m3),
+        )
+    )
+    return SoilProfile(layers=layers)
+
+
 def resolve_lateral_model_pile_length(
     design_input: AutoDesignInput,
     constants: DesignConstants,
 ) -> float:
-    """Return finite pile length used solely for 1D lateral Winkler FEM & MIDAS Beam discretization."""
+    """Return finite pile length used for 1D lateral Winkler FEM & MIDAS Beam discretization."""
     if design_input.design_constraints.lateral_fem_pile_length_m is not None:
         return float(design_input.design_constraints.lateral_fem_pile_length_m)
     return min(

@@ -134,6 +134,15 @@ class SoilPreset(BaseModel):
     kh_kN_m3: float
 
 
+class TipBearingPreset(BaseModel):
+    key: str
+    label: str
+    layer_name: str
+    embedment_m: float
+    kh_kN_m3: float
+    recommended_tip_support_mode: Literal["cons", "spring"] = "cons"
+
+
 class MidasOptions(BaseModel):
     default_force_unit: ForceUnitCode = "KN"
     default_dist_unit: DistUnitCode = "M"
@@ -158,6 +167,7 @@ class DesignConstants(BaseModel):
     optimization_rules: OptimizationRules
     analysis_options: AnalysisOptions
     soil_presets: list[SoilPreset] = Field(default_factory=list)
+    tip_bearing_presets: list[TipBearingPreset] = Field(default_factory=list)
     midas_options: MidasOptions = Field(default_factory=MidasOptions)
 
 

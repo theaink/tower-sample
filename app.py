@@ -20,6 +20,7 @@ from core.analyzer import evaluate_single_design
 from core.constants import load_design_constants
 from core.optimizer import (
     PATTERN_ORDER,
+    build_soil_profile_with_tip_bearing,
     generate_pattern_coordinates_from_half_spans,
     resolve_lateral_model_pile_length,
     run_auto_optimization,
@@ -282,7 +283,11 @@ def _render_design_detail(
 
     m_col1, m_col2, m_col3, m_col4 = st.columns(4)
     m_col1.metric("MIDAS 단위계 (/db/UNIT)", f"{unit_sys.force} / {unit_sys.dist}")
-    m_col2.metric("생성 요소 (Beam / Plate)", f"{len(bundle.pile_beam_elem_ids)} / {len(bundle.cap_plate_elem_ids)}")
+    m_col2.metric(
+        "생성 요소 (Beam / Plate)",
+        f"{len(bundle.pile_beam_elem_ids)} / {len(bundle.cap_plate_elem_ids)}",
+        f"말뚝 길이 L={geom.pile_length_m:.1f} m",
+    )
     m_col3.metric("선단 경계 / 두부 조건", f"{midas_bc.tip_support_mode.upper()} (Rz={'ON' if midas_bc.restrain_tip_torsion_Rz else 'OFF'})", f"두부: {geom.pile_head_condition}")
     m_col4.metric("API 요청 스텝 / 하중조합", f"{len(bundle.steps)} 스텝", f"LCOM-GEN {len(bundle.load_combo_names)}건")
 
@@ -437,6 +442,25 @@ def _build_input_from_sidebar() -> tuple[
     )
     st.sidebar.caption(f"↳ D600 허용인발지지력(10%): **{ra_600_user * uplift_ratio:,.2f} {f_lbl}**")
 
+    pile_length_m = st.sidebar.number_input(
+        "모델링 말뚝 길이 L (m)",
+        min_value=3.0,
+        max_value=50.0,
+        value=float(consts.analysis_options.default_lateral_fem_length_m),
+        step=0.5,
+        help="1D 수평거동 FEM 및 MIDAS GEN NX 말뚝 Beam 모델링 길이를 지정합니다 (예: 7.0m, 12.0m).",
+    )
+
+    tip_presets = consts.tip_bearing_presets
+    tip_labels = [tp.label for tp in tip_presets]
+    default_tip_idx = next((i for i, tp in enumerate(tip_presets) if tp.key == "weathered_rock_1m"), 0)
+    sel_tip_label = st.sidebar.selectbox(
+        "선단 지지층 조건 (기본: 풍화암 1m 근입)",
+        options=tip_labels,
+        index=default_tip_idx,
+    )
+    selected_tip_preset = next(tp for tp in tip_presets if tp.label == sel_tip_label)
+
     head_cond: Literal["fixed", "pinned"] = st.sidebar.selectbox(
         "말뚝 두부 결합 조건",
         options=["fixed", "pinned"],
@@ -478,15 +502,17 @@ def _build_input_from_sidebar() -> tuple[
         )
 
     with st.sidebar.expander("Phase 2 MIDAS 선단 경계조건 옵션", expanded=False):
+        default_tip_mode = selected_tip_preset.recommended_tip_support_mode
         tip_mode: Literal["cons", "spring"] = st.radio(
-            "말뚝 선단 연직 지지 방식 (풍화암 1m 근입 기본: 연직 구속)",
+            "말뚝 선단 연직 지지 방식 (선단 지지층 조건에 따라 자동 권장)",
             options=["cons", "spring"],
-            index=0 if consts.midas_options.default_tip_support_mode == "cons" else 1,
+            index=0 if default_tip_mode == "cons" else 1,
             format_func=lambda m: (
-                "선단 연직 구속 (/db/CONS Dz) — 기본"
+                "선단 연직 구속 (/db/CONS Dz) — 암반 근입 권장"
                 if m == "cons"
                 else "선단 연직 스프링 (SDz — KDS 약산식 Kv)"
             ),
+            key=f"midas_tip_mode_{selected_tip_preset.key}",
         )
         tip_sdz_kN_per_m: float | None = None
         if tip_mode == "spring":
@@ -500,21 +526,23 @@ def _build_input_from_sidebar() -> tuple[
                 allowable_moment_kNm=spec_600.allowable_moment_kNm,
                 allowable_shear_kN=spec_600.allowable_shear_kN,
             )
-            ref_L = consts.analysis_options.default_lateral_fem_length_m
-            a_coeff, default_kv_kN_m = compute_phc_vertical_spring_kv(ref_pile, ref_L, consts)
+            a_coeff, default_kv_kN_m = compute_phc_vertical_spring_kv(ref_pile, pile_length_m, consts)
             default_kv_user = round(unit_sys.kN_per_m_to_spring(default_kv_kN_m), 2)
             tip_sdz_user = st.number_input(
                 f"선단 연직 스프링 SDz ({unit_sys.spring_trans_label})",
                 min_value=0.0,
                 value=default_kv_user,
+                key=f"midas_tip_sdz_{ref_pile.name}_{pile_length_m:.1f}_{unit_sys.force}_{unit_sys.dist}",
             )
             st.caption(
-                f"KDS/도로교 PHC 타격말뚝 약산식 기본값 ({ref_pile.name}, L={ref_L:.1f}m): "
+                f"KDS/도로교 PHC 타격말뚝 약산식 기본값 ({ref_pile.name}, L={pile_length_m:.1f}m): "
                 f"$K_v = a \\cdot E_p A_p / L$, $a = 0.014(L/D)+0.72 = {a_coeff:.3f}$ → **{default_kv_user:,.1f} {unit_sys.spring_trans_label}**"
             )
             tip_sdz_kN_per_m = unit_sys.spring_to_kN_per_m(tip_sdz_user)
         else:
-            st.caption("풍화암 1m 근입 기준: 말뚝 선단에 `/db/CONS` `Dz` 구속 적용 (연직 스프링 미사용)")
+            st.caption(
+                f"{selected_tip_preset.layer_name or '암반 근입'} 기준: 말뚝 선단에 `/db/CONS` `Dz` 구속 적용 (연직 스프링 미사용)"
+            )
 
         restrain_rz = st.checkbox(
             "선단 Rz 구속 (비틀림 강체 불안정 방지)",
@@ -545,12 +573,32 @@ def _build_input_from_sidebar() -> tuple[
             try:
                 raw_data = json.loads(uploaded.getvalue().decode("utf-8"))
                 parsed = AutoDesignInput.model_validate(raw_data)
-                return parsed.model_copy(update={"candidate_piles": selected_piles}), head_cond, unit_sys, midas_bc
+                updated_dc = parsed.design_constraints.model_copy(
+                    update={"lateral_fem_pile_length_m": float(pile_length_m)}
+                )
+                return (
+                    parsed.model_copy(
+                        update={"candidate_piles": selected_piles, "design_constraints": updated_dc}
+                    ),
+                    head_cond,
+                    unit_sys,
+                    midas_bc,
+                )
             except Exception as exc:
                 st.error(f"JSON 입력 검증 오류: {exc}")
                 return None, head_cond, unit_sys, midas_bc
         parsed_def = AutoDesignInput.model_validate(default_raw)
-        return parsed_def.model_copy(update={"candidate_piles": selected_piles}), head_cond, unit_sys, midas_bc
+        updated_dc_def = parsed_def.design_constraints.model_copy(
+            update={"lateral_fem_pile_length_m": float(pile_length_m)}
+        )
+        return (
+            parsed_def.model_copy(
+                update={"candidate_piles": selected_piles, "design_constraints": updated_dc_def}
+            ),
+            head_cond,
+            unit_sys,
+            midas_bc,
+        )
 
     # Interactive Crane Datasheet Mode (M, V, H, Mt in selected UnitSystem)
     m_lbl = unit_sys.moment_label
@@ -646,15 +694,25 @@ def _build_input_from_sidebar() -> tuple[
         simple_kh = matched_preset.kh_kN_m3
         simple_layer_name = matched_preset.label.split("(")[0].strip()
 
+    simple_profile = build_soil_profile_with_tip_bearing(
+        pile_length_m=float(pile_length_m),
+        upper_layer_name=simple_layer_name,
+        upper_kh_kN_m3=float(simple_kh),
+        tip_preset=selected_tip_preset,
+    )
     soil_layers_payload: list[dict[str, object]] = [
-        {
-            "name": simple_layer_name,
-            "z_top_m": 0.0,
-            "z_bottom_m": max(consts.analysis_options.default_lateral_fem_length_m, 16.0),
-            "N_value": 20.0,
-            "kh_kN_m3": float(simple_kh),
-        }
+        ly.model_dump() for ly in simple_profile.layers
     ]
+    if len(simple_profile.layers) == 2:
+        st.sidebar.caption(
+            f"↳ 자동 지층 구성 (L={pile_length_m:.1f}m): "
+            f"`0~{simple_profile.layers[0].z_bottom_m:.1f}m` {simple_profile.layers[0].name} + "
+            f"`{simple_profile.layers[1].z_top_m:.1f}~{pile_length_m:.1f}m` {simple_profile.layers[1].name}"
+        )
+    else:
+        st.sidebar.caption(
+            f"↳ 자동 지층 구성 (L={pile_length_m:.1f}m): 단일 {simple_profile.layers[0].name}"
+        )
 
     with st.sidebar.expander("고급 옵션: 다층 지반 주상도 직접 입력 (지반조사보고서 보유 시)", expanded=False):
         use_multilayer = st.checkbox("다층 지반 주상도 사용", value=False)
@@ -719,6 +777,7 @@ def _build_input_from_sidebar() -> tuple[
             "max_pile_spacing_m": max_sp,
             "min_edge_distance_ratio_D": float(dc_def["min_edge_distance_ratio_D"]),
             "allowable_lateral_disp_mm": allow_disp_val,
+            "lateral_fem_pile_length_m": float(pile_length_m),
         },
         "candidate_piles": [p.model_dump() for p in selected_piles],
         "soil_profile": {
